@@ -191,3 +191,32 @@ dialog::backdrop { background: #04070acc; }
   :root { scroll-behavior: auto; }
   .splash { display: none; }
 }
+
+.workflow { margin-top: 16px; }
+.workflow h1 { font-size: 18px; font-weight: 720; }
+.workflow h3 { color: #eaf1fb; font-size: 14px; font-weight: 700; }
+.workflow-body { padding: 16px; display: grid; gap: 12px; color: #c1cde0; font-size: 13px; }
+.workflow-form { display: grid; gap: 10px; align-content: start; }
+.workflow-field { display: grid; gap: 4px; }
+.workflow-field input { width: 100%; min-width: 0; padding: 7px 9px; border-radius: 6px; background: #080d14; border: 1px solid #3b4b61; color: #eaf1fb; }
+.workflow-field input:focus-visible, .workflow-checkbox input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.workflow-field input[aria-invalid=true] { border-color: #f9acb6; }
+.workflow-error { color: #f9acb6; }
+.workflow .primary { width: fit-content; color: #081613; background: #4ade80; border: 1px solid #5ceb8f; font-size: 12px; font-weight: 690; }
+.workflow button:disabled { opacity: .55; cursor: not-allowed; }
+.workflow-operator, .workflow-subject-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.workflow-operator span, .workflow-subject p { overflow-wrap: anywhere; }
+.workflow-columns { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); gap: 18px; }
+.workflow-list { display: grid; gap: 8px; align-content: start; }
+.workflow-list ul { display: grid; gap: 8px; }
+.workflow-subject { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #0e1723; }
+.workflow-subject .button { width: fit-content; }
+.workflow-subject .status { flex: none; }
+.workflow-link { width: fit-content; color: #93e7f3; text-decoration: underline; text-underline-offset: 3px; }
+.workflow-checkbox { display: flex; align-items: start; gap: 8px; padding: 9px; border: 1px solid var(--line); border-radius: 7px; }
+.workflow-checkbox input { margin-top: 3px; accent-color: #4ade80; }
+.proof-page { max-width: 690px; margin: 7vh auto 0; padding: 0 12px 24px; }
+@media (max-width: 670px) {
+  .workflow-columns { grid-template-columns: 1fr; }
+  .workflow-subject-heading { flex-wrap: wrap; }
+}

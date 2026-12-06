@@ -1,5 +1,6 @@
 import { StrictMode, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   Activity, ArrowDown, ArrowUpRight, BadgeCheck, CalendarDays, ChevronDown, Clock3, FileText,
   Fingerprint, FolderHeart, Globe, Link2, Radar, ShieldCheck, X,
@@ -7,6 +8,7 @@ import {
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import { accounts, activity, days, postCount, statuses, topics, type Status } from './fixtures'
+import { ConsentWorkspace, WorkspaceRoute } from './consent'
 import './styles.css'
 
 const sections = [
@@ -187,6 +189,7 @@ function App() {
           <a className="brand" href="#ringkasan" aria-label="MARGONO, ringkasan"><Brand /></a>
           <nav aria-label="Fitur MARGONO">
             <a className="nav-home" href="#ringkasan"><Activity size={17} /> Ringkasan</a>
+            <a href="#akses"><ShieldCheck size={17} /> Subjek &amp; consent</a>
             {sections.map(({ id, label, Icon }) => <a key={id} href={`#${id}`}><Icon size={17} /> {label}</a>)}
           </nav>
           <div className="sidebar-footer"><ShieldCheck size={19} /><div><strong>Riset berbasis konsen</strong><span>Data publik · Mode demo</span></div></div>
@@ -202,6 +205,7 @@ function App() {
               </div>
               <div className="radar-art" aria-hidden="true"><i /><i /><i /><b /><em /><span /></div>
             </header>
+            <ConsentWorkspace />
             <div className="overview">
               <div className="subject"><span className="avatar">NR</span><span><small>Subjek sintetis</small><strong>Nadira Rahma</strong></span></div>
               <div className="stat"><Radar size={17} /><span><small>Kandidat akun</small><strong>{accounts.length}</strong></span></div>
@@ -235,4 +239,11 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+const queryClient = new QueryClient()
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceRoute><App /></WorkspaceRoute>
+    </QueryClientProvider>
+  </StrictMode>,
+)
