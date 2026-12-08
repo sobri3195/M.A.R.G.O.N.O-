@@ -8,7 +8,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+import httpx
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import EmailStr, TypeAdapter, ValidationError
@@ -17,11 +18,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from .contracts import (
-    NOTICE_VERSION, SCOPE, Confirmation, ConfirmInput, ConsentStatus, Delivery, LoginInput, Operator,
+    GRAVATAR_NOTICE_VERSION, NOTICE_VERSION, PREVIOUS_NOTICE_VERSION, SCOPE, Confirmation, ConfirmInput, ConsentStatus, Delivery, LoginInput, Operator,
     ProofInput, ProofView, Purpose, SessionState, SubjectInput, SubjectView, normalize_email,
 )
 from .mail import Mailer, Settings, SmtpMailer
-from .storage import challenges, consents, sessions, subjects, users
+from .probe_budget import DomainBudget
+from .probes import DemoGate, ProbeClient, PublicTransport, demo_response
+from .radar import ConsentStopped, Radar, RadarState, ScanState
+from .storage import challenges, consents, latest_consent, sessions, subjects, users
 
 COOKIE = "margono_session"
 PROOF_TTL = timedelta(minutes=15)
@@ -63,24 +67,23 @@ def subject_view(subject, event) -> SubjectView:
     )
 
 
-async def latest_consent(db: AsyncSession, subject_id: UUID):
-    return (await db.execute(
-        select(consents).where(consents.c.subject_id == subject_id)
-        .order_by(consents.c.granted_at.desc(), consents.c.id.desc()).limit(1)
-    )).one_or_none()
-
-
-def create_app(settings: Settings, mailer: Mailer | None = None) -> FastAPI:
+def create_app(settings: Settings, mailer: Mailer | None = None, *, probe_transport=None) -> FastAPI:
     if not settings.is_demo and mailer is None:
         raise ValueError("Production requires an email adapter")
     engine = create_async_engine(settings.database_url, hide_parameters=True)
     session_factory = async_sessionmaker(engine)
+    transport = probe_transport or (httpx.MockTransport(demo_response) if settings.is_demo else PublicTransport())
+    gate = DemoGate() if settings.is_demo else DomainBudget(session_factory)
+    radar = Radar(session_factory, ProbeClient(gate, transport), demo=settings.is_demo)
     secure_cookie = settings.public_url.startswith("https://")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        yield
-        await engine.dispose()
+        try:
+            yield
+        finally:
+            await radar.client.close()
+            await engine.dispose()
 
     app = FastAPI(title="MARGONO", lifespan=lifespan)
 
@@ -155,8 +158,9 @@ def create_app(settings: Settings, mailer: Mailer | None = None) -> FastAPI:
             statement = statement.where(subjects.c.owner_id == operator.id)
         return statement
 
-    async def get_subject(db: AsyncSession, subject_id: UUID, operator: Operator):
-        row = (await db.execute(visible_subjects(operator).where(subjects.c.id == subject_id))).one_or_none()
+    async def get_subject(db: AsyncSession, subject_id: UUID, operator: Operator, *, lock=False):
+        statement = visible_subjects(operator).where(subjects.c.id == subject_id)
+        row = (await db.execute(statement.with_for_update() if lock else statement)).one_or_none()
         if not row:
             raise HTTPException(404, "Subjek tidak ditemukan.")
         return row
@@ -282,6 +286,22 @@ def create_app(settings: Settings, mailer: Mailer | None = None) -> FastAPI:
         subject = await get_subject(db, subject_id, operator)
         return subject_view(subject, await latest_consent(db, subject_id))
 
+    @app.get("/api/subjects/{subject_id}/radar", response_model=RadarState)
+    async def radar_state(subject_id: UUID, operator: Current, db: Db):
+        await get_subject(db, subject_id, operator, lock=True)
+        return await radar.state(db, subject_id)
+
+    @app.post("/api/subjects/{subject_id}/scans", response_model=ScanState, status_code=202)
+    async def start_scan(subject_id: UUID, operator: Current, db: Db, tasks: BackgroundTasks):
+        await get_subject(db, subject_id, operator, lock=True)
+        try:
+            scan, created = await radar.start(db, subject_id)
+        except ConsentStopped as exc:
+            raise HTTPException(409, "Pemindaian memerlukan persetujuan aktif.") from exc
+        if created:
+            tasks.add_task(radar.run, scan.id, subject_id)
+        return scan
+
     @app.post("/api/subjects/{subject_id}/invite", response_model=Delivery, status_code=202)
     async def invite(subject_id: UUID, operator: Current, db: Db):
         subject = await get_subject(db, subject_id, operator)
@@ -309,7 +329,9 @@ def create_app(settings: Settings, mailer: Mailer | None = None) -> FastAPI:
         owner_email = await db.scalar(select(users.c.email_normalized).where(users.c.id == subject.owner_id)) if subject else None
         return ProofView(
             purpose=proof.purpose, subject_name=subject.full_name if subject else None,
+            subject_handle=subject.handle if subject else None,
             operator_email=owner_email, notice_version=proof.notice_version, scope=proof.scope,
+            gravatar_available=proof.purpose == "grant" and proof.notice_version == GRAVATAR_NOTICE_VERSION,
         )
 
     @app.post("/api/proofs/confirm", response_model=Confirmation)
@@ -333,13 +355,17 @@ def create_app(settings: Settings, mailer: Mailer | None = None) -> FastAPI:
         if (event.id if event else None) != proof.expected_consent_id:
             raise expired()
         if data.purpose == "grant":
-            if (proof.notice_version, proof.scope) != (NOTICE_VERSION, SCOPE) or data.notice_version != proof.notice_version:
+            if (
+                proof.notice_version not in {NOTICE_VERSION, PREVIOUS_NOTICE_VERSION}
+                or proof.scope != SCOPE or data.notice_version != proof.notice_version
+            ):
                 raise HTTPException(409, "Pemberitahuan consent berubah. Minta tautan baru.")
             if event and not event.revoked_at:
                 raise expired()
             event_id = uuid4()
             await db.execute(insert(consents).values(
                 id=event_id, subject_id=subject.id, notice_version=proof.notice_version, scope=proof.scope, granted_at=now,
+                gravatar_opt_in=data.gravatar_opt_in,
             ))
         else:
             if not event or event.revoked_at:

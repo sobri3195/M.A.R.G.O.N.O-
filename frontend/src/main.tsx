@@ -8,7 +8,8 @@ import {
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import { accounts, activity, days, postCount, statuses, topics, type Status } from './fixtures'
-import { ConsentWorkspace, WorkspaceRoute } from './consent'
+import { ConsentWorkspace, WorkspaceRoute, type RadarSubject } from './consent'
+import { RadarResults } from './radar'
 import './styles.css'
 
 const sections = [
@@ -178,6 +179,7 @@ function PassportSheet() {
 
 function App() {
   const passport = useRef<HTMLDialogElement>(null)
+  const [radarSubject, setRadarSubject] = useState<RadarSubject | null>(null)
   return (
     <>
       <div className="splash" aria-hidden="true">
@@ -205,7 +207,10 @@ function App() {
               </div>
               <div className="radar-art" aria-hidden="true"><i /><i /><i /><b /><em /><span /></div>
             </header>
-            <ConsentWorkspace />
+            <ConsentWorkspace onRadar={(subject) => {
+              setRadarSubject(subject)
+              window.location.hash = 'radar'
+            }} onLogout={() => setRadarSubject(null)} />
             <div className="overview">
               <div className="subject"><span className="avatar">NR</span><span><small>Subjek sintetis</small><strong>Nadira Rahma</strong></span></div>
               <div className="stat"><Radar size={17} /><span><small>Kandidat akun</small><strong>{accounts.length}</strong></span></div>
@@ -213,7 +218,9 @@ function App() {
               <div className="stat"><Clock3 size={17} /><span><small>Posting publik</small><strong>{postCount}</strong></span></div>
             </div>
             <div className="dashboard">
-              <AccountRadar />
+              {radarSubject ? (
+                <Card id="radar"><RadarResults key={radarSubject.id} subject={radarSubject} onClose={() => setRadarSubject(null)} /></Card>
+              ) : <AccountRadar />}
               <Consistency />
               <ActivityHeatmap />
               <Interests />

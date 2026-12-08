@@ -1,0 +1,10 @@
+[
+  {"name":"profile","status":200,"body":"<meta property='og:type' content='profile'><link rel='canonical' href='https://github.com/example/'>","outcome":"FOUND","reason":"profile_metadata"},
+  {"name":"profile with a different URL","status":200,"body":"<meta property='og:type' content='profile'><meta property='og:url' content='https://github.com/other'>","outcome":"INDETERMINATE","reason":"ambiguous"},
+  {"name":"plain success","status":200,"body":"<title>Welcome</title>","outcome":"INDETERMINATE","reason":"ambiguous"},
+  {"name":"soft 404","status":200,"body":"<title>Page not found · GitHub</title>","outcome":"NOT_FOUND","reason":"soft_404"},
+  {"name":"login","status":200,"body":"<title>Sign in to GitHub</title>","outcome":"INDETERMINATE","reason":"login_required"},
+  {"name":"HTTP 404","status":404,"body":"","outcome":"NOT_FOUND","reason":"http_not_found"},
+  {"name":"HTTP 429","status":429,"body":"","outcome":"INDETERMINATE","reason":"rate_limited"},
+  {"name":"HTTP 403","status":403,"body":"","outcome":"INDETERMINATE","reason":"access_restricted"}
+]

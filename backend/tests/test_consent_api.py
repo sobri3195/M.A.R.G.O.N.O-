@@ -98,6 +98,7 @@ def test_subject_grants_and_withdraws_without_operator_session(production):
     login(client, mailbox, operator_email)
     subject = new_subject(client)
     url = f"/api/subjects/{subject['id']}"
+    assert client.post(url + "/scans", json={}).status_code == 409
     sent = client.post(url + "/invite", json={})
     assert sent.status_code == 202
     assert sent.json()["demo_link"] is None
@@ -137,6 +138,7 @@ def test_subject_grants_and_withdraws_without_operator_session(production):
     assert guest.post("/api/proofs/confirm", json=withdraw).status_code == 410
     assert client.get(url).json()["consent"]["revoked_at"]
     assert client.get("/api/subjects").json()[0]["consent"]["status"] == "REVOKED"
+    assert client.post(url + "/scans", json={}).status_code == 409
     assert guest.post("/api/proofs/confirm", json={**confirmation, **stale_grant}).status_code == 410
 
 
@@ -166,6 +168,8 @@ def test_user_boundary_and_admin_visibility(production):
     assert other.get("/api/subjects").json() == []
     assert other.get(url).status_code == 404
     assert other.post(url + "/invite", json={}).status_code == 404
+    assert other.post(url + "/scans", json={}).status_code == 404
+    assert other.get(url + "/radar").status_code == 404
     assert other.post(url + "/withdraw", json={}).json() == {"demo_link": None}
     assert all(recipient != subject["email"] for recipient, _, _ in mailbox.messages)
     update_database("UPDATE users SET role='ADMIN' WHERE email_normalized=:email", email=other_email)
@@ -218,4 +222,11 @@ def test_demo_is_isolated_and_skips_email():
         assert client.post("/api/proofs/confirm", json={**proof, "accepted": True, "notice_version": NOTICE_VERSION}).status_code == 200
         assert other.post(url + "/withdraw", json={}).json() == {"demo_link": None}
         assert client.get(url).json()["consent"]["status"] == "GRANTED"
+        launch = client.post(url + "/scans", json={})
+        assert launch.status_code == 202, launch.json()
+        result = client.get(url + "/radar").json()
+        assert result["scan"]["status"] == "COMPLETED"
+        assert result["findings"]
+        assert {item["status"] for item in result["findings"]} == {"PENDING"}
+        assert {item["platform_key"] for item in result["findings"]} == {"github", "reddit"}
         assert not mailbox.messages
