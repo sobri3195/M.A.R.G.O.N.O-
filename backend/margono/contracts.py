@@ -7,7 +7,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, EmailStr, StrictBool, StringConstraints, field_validator, model_validator
 
 
-NOTICE_VERSION = "public-research-v1"
+GRAVATAR_NOTICE_VERSION = "public-research-v2"
+NOTICE_VERSION = GRAVATAR_NOTICE_VERSION
+PREVIOUS_NOTICE_VERSION = "public-research-v1"
 SCOPE = "public_profiles_and_posts"
 Purpose = Literal["login", "grant", "withdraw"]
 Role = Literal["ADMIN", "USER"]
@@ -50,12 +52,15 @@ class ProofInput(Input):
 
 class ConfirmInput(ProofInput):
     accepted: StrictBool = False
+    gravatar_opt_in: StrictBool = False
     notice_version: str | None = None
 
     @model_validator(mode="after")
     def require_explicit_consent(self):
         if self.purpose == "grant" and (not self.accepted or not self.notice_version):
             raise ValueError("Persetujuan eksplisit dan versi pemberitahuan wajib untuk konfirmasi.")
+        if self.gravatar_opt_in and (self.purpose != "grant" or self.notice_version != GRAVATAR_NOTICE_VERSION):
+            raise ValueError("Pilihan Gravatar memerlukan pemberitahuan consent yang mendukungnya.")
         return self
 
 
@@ -94,9 +99,11 @@ class Delivery(BaseModel):
 class ProofView(BaseModel):
     purpose: Purpose
     subject_name: str | None = None
+    subject_handle: str | None = None
     operator_email: str | None = None
     notice_version: str | None = None
     scope: str | None = None
+    gravatar_available: bool = False
 
 
 class Confirmation(BaseModel):

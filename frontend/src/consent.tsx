@@ -14,7 +14,7 @@ type Consent = {
 }
 type Subject = { id: string; full_name: string; email: string; handle: string | null; is_demo: boolean; consent: Consent }
 type Delivery = { demo_link: string | null }
-type Proof = { subject_name: string | null; operator_email: string | null; notice_version: string | null; scope: string | null }
+type Proof = { subject_name: string | null; subject_handle: string | null; operator_email: string | null; notice_version: string | null; scope: string | null; gravatar_available: boolean }
 type Confirmed = { status: 'SIGNED_IN' | 'GRANTED' | 'REVOKED'; withdrawal_link: string | null }
 type FieldErrors = Record<string, string[] | undefined>
 
@@ -24,7 +24,7 @@ class ApiError extends Error {
   }
 }
 
-async function api<T>(path: string, data?: object): Promise<T> {
+export async function api<T>(path: string, data?: object): Promise<T> {
   const response = await fetch(`/api${path}`, data && {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   })
@@ -135,7 +135,9 @@ function DeliveryResult({ data, description }: { data: Delivery | undefined; des
     : <p role="status">Tautan akan dikirim jika permintaan dapat diproses. Periksa kotak masuk.</p>
 }
 
-function SubjectItem({ subject }: { subject: Subject }) {
+export type RadarSubject = { id: string; name: string }
+
+function SubjectItem({ subject, onRadar }: { subject: Subject; onRadar: (subject: RadarSubject) => void }) {
   const action = subject.consent.status === 'GRANTED' ? 'withdraw' : 'invite'
   const request = useMutation({ mutationFn: () => api<Delivery>(`/subjects/${subject.id}/${action}`, {}) })
   return (
@@ -150,13 +152,16 @@ function SubjectItem({ subject }: { subject: Subject }) {
       <button type="button" className="button ghost" disabled={request.isPending} onClick={() => request.mutate()}>
         {action === 'invite' ? 'Minta persetujuan' : 'Kirim tautan penarikan'}
       </button>
+      {subject.consent.status === 'GRANTED' && (
+        <button type="button" className="button ghost" onClick={() => onRadar({ id: subject.id, name: subject.full_name })}>Buka Radar Akun</button>
+      )}
       <DeliveryResult data={request.data} description={action === 'invite' ? 'Buka halaman persetujuan' : 'Buka halaman penarikan'} />
       <ErrorMessage error={request.error} />
     </li>
   )
 }
 
-export function ConsentWorkspace() {
+export function ConsentWorkspace({ onRadar, onLogout }: { onRadar: (subject: RadarSubject) => void; onLogout: () => void }) {
   const queryClient = useQueryClient()
   const session = useQuery({ queryKey: ['session'], queryFn: () => api<Session>('/session'), retry: false })
   const operator = session.data?.user
@@ -170,6 +175,7 @@ export function ConsentWorkspace() {
   const logout = useMutation({
     mutationFn: () => api<void>('/auth/logout', {}),
     onSuccess: async () => {
+      onLogout()
       queryClient.setQueryData<Session>(['session'], (state) => state && { ...state, user: null })
       queryClient.removeQueries({ queryKey: ['subjects'] })
       await queryClient.invalidateQueries({ queryKey: ['session'] })
@@ -203,7 +209,7 @@ export function ConsentWorkspace() {
                 {subjects.isPending && <p role="status">Memuat subjek…</p>}
                 {subjects.data?.length === 0 && <p>Belum ada subjek.</p>}
                 <ErrorMessage error={subjects.error} />
-                <ul>{subjects.data?.map((subject) => <SubjectItem subject={subject} key={`${subject.id}-${subject.consent.status}`} />)}</ul>
+                <ul>{subjects.data?.map((subject) => <SubjectItem subject={subject} key={`${subject.id}-${subject.consent.status}`} onRadar={onRadar} />)}</ul>
               </div>
             </div>
           </>
@@ -227,12 +233,15 @@ function ConfirmationPage({ children, title }: { children: ReactNode; title: str
 function ProofConfirmation({ purpose, token }: { purpose: Purpose; token: string }) {
   const queryClient = useQueryClient()
   const [accepted, setAccepted] = useState(false)
+  const [gravatarOptIn, setGravatarOptIn] = useState(false)
   const proof = useQuery({
     queryKey: ['proof', purpose, token], queryFn: () => api<Proof>('/proofs/inspect', { purpose, token }),
     retry: false, refetchOnWindowFocus: false, gcTime: 0,
   })
   const confirm = useMutation({
-    mutationFn: () => api<Confirmed>('/proofs/confirm', { purpose, token, accepted, notice_version: proof.data?.notice_version }),
+    mutationFn: () => api<Confirmed>('/proofs/confirm', {
+      purpose, token, accepted, notice_version: proof.data?.notice_version, gravatar_opt_in: gravatarOptIn,
+    }),
     onSuccess: async () => {
       window.history.replaceState(null, '', window.location.pathname)
       await Promise.all([
@@ -258,11 +267,15 @@ function ProofConfirmation({ purpose, token }: { purpose: Purpose; token: string
         <form className="workflow-form" onSubmit={(event) => { event.preventDefault(); confirm.mutate() }}>
           {purpose === 'grant' && <>
             <h2>{proof.data.subject_name}</h2>
+            {proof.data.subject_handle && <p>Handle yang diajukan: <span className="mono">{proof.data.subject_handle}</span></p>}
             <p>Operator {proof.data.operator_email} meminta izin untuk memahami jejak digital Anda, merangkum aktivitas publik, dan menyusun laporan dengan sumber yang dapat diperiksa.</p>
-            <p>Cakupan meliputi akun, bio, foto profil, unggahan, dan waktu unggahan yang tersedia untuk publik. Nama, email, dan handle membantu mencari kandidat akun. Tahap ini menyimpan persetujuan dan belum memindai akun.</p>
+            <p>Cakupan meliputi akun, bio, foto profil, unggahan, dan waktu unggahan yang tersedia untuk publik. Nama dan handle membantu mencari kandidat akun. Email digunakan untuk konfirmasi persetujuan.</p>
             <p>Anda dapat menolak dengan menutup halaman. Setelah menyetujui, simpan tautan penarikan. Penarikan dikonfirmasi lewat email dan menghentikan pemrosesan baru.</p>
             <p className="mono">Versi {proof.data.notice_version}</p>
             <label className="workflow-checkbox"><input type="checkbox" name="accepted" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} required /> Saya sudah membaca pemberitahuan ini dan menyetujui pemrosesan dalam cakupan tersebut.</label>
+            {proof.data.gravatar_available && (
+              <label className="workflow-checkbox"><input type="checkbox" name="gravatar_opt_in" checked={gravatarOptIn} onChange={(event) => setGravatarOptIn(event.target.checked)} /> Opsional: Saya mengizinkan MARGONO mengirim hash SHA-256 dari email saya ke Gravatar untuk memeriksa avatar publik.</label>
+            )}
           </>}
           {purpose === 'withdraw' && <p>Tarik persetujuan aktif untuk {proof.data.subject_name}. Status persetujuan akan berubah setelah Anda mengonfirmasi.</p>}
           {purpose === 'login' && <p>Gunakan tautan ini untuk membuka sesi MARGONO di browser ini.</p>}

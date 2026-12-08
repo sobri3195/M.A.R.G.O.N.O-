@@ -220,3 +220,8 @@ dialog::backdrop { background: #04070acc; }
   .workflow-columns { grid-template-columns: 1fr; }
   .workflow-subject-heading { flex-wrap: wrap; }
 }
+
+.radar-results { display: grid; gap: 9px; margin: 0; padding: 12px 14px; font-size: 12px; color: #c1cde0; }
+.radar-results .table-wrap { margin-inline: -14px; }
+.radar-evidence summary { cursor: pointer; color: #93e7f3; margin-top: 3px; }
+.radar-evidence p, .radar-evidence time { white-space: normal; font-size: 10px; }
